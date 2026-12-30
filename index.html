@@ -360,6 +360,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   .date-weather-row>.field{width:100%}
   .geofence-actions{grid-template-columns:1fr}
 }
+.store-filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.store-filters .field{min-width:0}
+.store-filters input,.store-filters select{width:100%;min-width:0}
+.store-panel{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);margin:6px 0}
+.store-panel>summary{padding:10px 12px;cursor:pointer;font-weight:600}
+.store-panel-body{padding:0 12px 10px}
 </style>
 </head>
 <body>
@@ -568,27 +574,23 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   </div>
 
   <div id="page-stores" class="page">
-    <div class="section-title">店舗別の訪問回数</div>
-    <p style="color:var(--text2);font-size:12px">実際に受取完了した記録を集計します。同じチェーンでも支店ごとに別集計です。現在は受取完了を手動で確認して記録します。</p>
+    <div class="section-title">店舗の訪問記録</div>
+    <div class="store-filters">
     <div class="field"><label for="store-month">集計月（空欄なら全期間）</label><input type="month" id="store-month"></div>
     <div class="field"><label for="store-platform-filter">サービス</label><select id="store-platform-filter"><option value="">すべて</option><option value="demae">出前館</option><option value="uber">Uber</option><option value="rocket">ロケットナウ</option></select></div>
-    <div id="store-sync-status" role="status">店舗記録を読み込み中…</div>
-    <div class="section-title" style="margin-top:16px">オファーと操作（自動検出・試験中）</div>
-    <p style="font-size:12px;color:var(--text2)">出前館・Uber・ロケットナウのオファー画面と操作イベントを集計します。ダブルもオファー1回です。承諾・受託・即時マッチング操作は成立を保証しません。イベントが取得できない操作は数えられません。同額・同距離の連続オファーを区別できない場合があります。</p>
-    <div id="offer-stats"></div><div id="offer-breakdown"></div>
-    <div class="section-title">オファー履歴</div>
-    <div class="field"><label for="offer-history-filter">表示する記録</label><select id="offer-history-filter"><option value="offer">すべてのオファー</option><option value="pending">未確認のオファー</option><option value="visited">行った</option><option value="skipped">行ってない</option><option value="actions">拒否・受託などの操作</option></select></div>
-    <div id="offer-history"></div>
-    <button type="button" class="date-btn" id="offer-more" hidden>さらに表示</button>
-    <div class="section-title" style="margin-top:16px">訪問ランキング</div><div id="store-ranking"></div>
-    <div class="section-title" style="margin-top:20px">受取完了を記録</div>
+    </div>
+    <div id="store-sync-status" role="status" style="font-size:11px;color:var(--text2)">店舗記録を読み込み中…</div>
+    <div id="offer-cleanup-status" role="status" style="font-size:11px;color:var(--text2)"></div>
+    <details class="store-panel"><summary>訪問ランキング</summary><div class="store-panel-body" id="store-ranking"></div></details>
+    <details class="store-panel"><summary>受取完了を記録</summary><div class="store-panel-body">
     <div class="field"><label for="store-name">店舗名（支店名まで）</label><input id="store-name" maxlength="200" placeholder="例：吉野家 仙台河原町店"></div>
     <div class="field"><label for="store-address">店舗住所・施設名（任意）</label><input id="store-address" maxlength="300"></div>
     <div class="field"><label for="store-platform">サービス</label><select id="store-platform"><option value="demae">出前館</option><option value="uber">Uber</option><option value="rocket">ロケットナウ</option></select></div>
     <div class="field"><label for="store-date">受取日</label><input type="date" id="store-date"></div>
     <button class="date-btn" id="btn-store-add">訪問を1回記録</button>
     <button class="date-btn" id="btn-store-native" hidden>最後に読み取った店舗を確認</button>
-    <div class="section-title" style="margin-top:20px">最近の訪問記録</div><div id="store-history"></div>
+    </div></details>
+    <details class="store-panel"><summary>最近の訪問記録</summary><div class="store-panel-body" id="store-history"></div></details>
   </div>
   <!-- 過去の食事データは保持。ナビゲーションからは除外。 -->
   <div id="page-meal" class="page">
@@ -669,7 +671,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-import { getFirestore, collection, doc, setDoc, deleteDoc, getDoc, getDocs, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+import { getFirestore, collection, doc, setDoc, deleteDoc, getDoc, getDocs, onSnapshot, runTransaction, query, limit, writeBatch, getDocsFromServer } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import { getAuth, signInAnonymously, onAuthStateChanged, EmailAuthProvider, linkWithCredential, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
 const firebaseConfig = {
@@ -1540,7 +1542,7 @@ function protectNewerNativeRecord(localRecord,remoteRecord){
   return payload;
 }
 
-const ACCOUNT_COLLECTIONS=['delivery_records','monthly_expenses','monthly_goals','holidays','tax_settings','meal_records','store_visits','offer_events','offer_store_areas'];
+const ACCOUNT_COLLECTIONS=['delivery_records','monthly_expenses','monthly_goals','holidays','tax_settings','meal_records','store_visits'];
 let accountBusy=false;
 
 function setAccountMessage(message,type=''){
@@ -1797,6 +1799,7 @@ async function listenToDatabase(){
     document.getElementById('sync-status').textContent='データ取得中...';
     await loadTaxState(new Date().getFullYear());
     attachFirestoreListeners();
+    cleanupRetiredOfferHistory();
     await processNativeEvents();
     if(homeGeofence&&localStorage.getItem(HOME_GEOFENCE_ENABLED_KEY)==='true') startGeofenceWatch();
   }catch(err){
@@ -1810,7 +1813,6 @@ let nativeEventsBusy=false;
 async function processNativeEvents(){
   // 店舗同期が通信待ちでも、GPSイベント処理を妨げない。
   syncStoreVisits();
-  syncOfferEvents();
   if(!NATIVE_ANDROID||!currentUser||nativeEventsBusy) return;
   nativeEventsBusy=true;
   try{
@@ -2022,13 +2024,6 @@ let listenersAttached=false;
 function attachFirestoreListeners(){
   if(listenersAttached) return; // onAuthStateChangedが複数回発火しても二重登録しない
   listenersAttached=true;
-  onSnapshot(userCollection('offer_store_areas'),snap=>{
-    offerStoreAreas=new Map(snap.docs.map(d=>[d.id,String(d.data().area||'')]));
-    renderOfferStats();
-  },()=>showToast('店舗エリアを読み込めませんでした'));
-  onSnapshot(userCollection('offer_events'),snap=>{
-    offerEvents=snap.docs.map(d=>({...d.data(),id:d.id})).filter(v=>['offer','reject','accept_slide','accept_action','matching_request'].includes(v.kind)&&/^\d{4}-\d{2}-\d{2}$/.test(v.date));renderOfferStats();
-  },()=>{document.getElementById('offer-stats').textContent='オファー記録の取得に失敗しました';});
   onSnapshot(userCollection('store_visits'),snap=>{
     storeVisits=snap.docs.map(d=>({...d.data(),id:d.id})).filter(v=>v.kind==='visit'&&typeof v.store==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.date));
     document.getElementById('store-sync-status').textContent='店舗記録：同期完了';renderStores();
@@ -3634,76 +3629,40 @@ const FOOD_DB = [
   {name:'おにぎり（梅）',kcal:170,unit:'piece'},
 ];
 
+// Retired offer history only. Delivery records and actual visits are never targeted.
+let retiredOfferCleanupBusy=false;
+async function cleanupRetiredOfferHistory(){
+  if(!currentUser||retiredOfferCleanupBusy)return;
+  const uid=currentUser.uid,key='retired-offer-history-v1:'+uid;
+  try{if(localStorage.getItem(key)==='done')return;}catch(_){}
+  retiredOfferCleanupBusy=true;
+  const status=document.getElementById('offer-cleanup-status');
+  status.textContent='過去のオファー履歴を削除中…';
+  try{
+    for(const name of ['offer_events','offer_store_areas']){
+      while(currentUser?.uid===uid){
+        const snap=await getDocsFromServer(query(collection(db,'users',uid,name),limit(100)));
+        if(currentUser?.uid!==uid)return;
+        if(snap.empty)break;
+        const batch=writeBatch(db);
+        snap.docs.forEach(item=>batch.delete(item.ref));
+        await batch.commit();
+      }
+      if(currentUser?.uid!==uid)return;
+    }
+    try{localStorage.setItem(key,'done');}catch(_){}
+    status.textContent='過去のオファー履歴：削除完了';
+  }catch(error){
+    status.textContent='過去のオファー履歴：削除待ち（次回起動時に再試行）';
+    recordNativeDiagnostic('offer_cleanup_error',error);
+  }finally{retiredOfferCleanupBusy=false;}
+}
+
 let storeVisits=[];
-let offerEvents=[],offerSyncBusy=false;
-let offerStoreAreas=new Map(),offerHistoryLimit=20;
-function offerStoreKey(store){return 'store-'+cleanStoreName(store).replace(/%/g,'%25').replace(/\//g,'%2F');}
-function offerReview(v){return ['visited','skipped'].includes(v.review)?v.review:'pending';}
-function offerTime(v){
-  const time=Date.parse(v.createdAt);
-  if(!Number.isFinite(time))return '';
-  return new Date(time+9*3600000).toISOString().slice(11,16);
-}
-function offerKindName(kind){return ({offer:'オファー検出',reject:'拒否操作検出',accept_slide:'スライド受託操作検出',accept_action:'承諾操作検出',matching_request:'即時マッチング申込操作'})[kind]||kind;}
-function renderOfferStats(){
-  const month=document.getElementById('store-month').value,platform=document.getElementById('store-platform-filter').value;
-  const events=offerEvents.filter(v=>(!month||v.date.startsWith(month))&&(!platform||v.platform===platform));
-  const counts=kind=>events.filter(v=>v.kind===kind).length;
-  const slides=events.filter(v=>v.kind==='accept_slide'||v.kind==='accept_action');
-  document.getElementById('offer-stats').innerHTML=`<p>オファー ${counts('offer')}回 / 拒否操作 ${counts('reject')}回 / 受託操作 ${slides.length}回</p><p style="font-size:12px">受託操作の内訳：シングル ${slides.filter(v=>Number(v.orderCount)===1).length}回 / 複数件 ${slides.filter(v=>Number(v.orderCount)>1).length}回</p>`;
-  const offers=events.filter(v=>v.kind==='offer');
-  const areas=new Map(),hours=new Map();
-  for(const offer of offers){
-    const area=offerStoreAreas.get(offerStoreKey(offer.store))||'未分類';
-    const row=areas.get(area)||{count:0,visited:0};
-    row.count++;
-    if(offerReview(offer)==='visited')row.visited++;
-    areas.set(area,row);
-    const hour=offerTime(offer).slice(0,2);
-    const label=hour?hour+'時台':'時刻不明';
-    hours.set(label,(hours.get(label)||0)+1);
-  }
-  const ranked=map=>[...map].sort((a,b)=>(b[1].count??b[1])-(a[1].count??a[1])||a[0].localeCompare(b[0],'ja'));
-  const breakdown=document.getElementById('offer-breakdown');
-  const areaOpen=breakdown.querySelector('#offer-area-details')?.open;
-  const hourOpen=breakdown.querySelector('#offer-hour-details')?.open;
-  breakdown.innerHTML=
-    '<details id="offer-area-details"'+(areaOpen?' open':'')+'><summary>店舗エリア別のオファー</summary>'+
-    (ranked(areas).map(([name,row])=>`<div class="meal-item"><span>${escapeHTML(name)}</span><span>${row.count}件（行った ${row.visited}件）</span></div>`).join('')||'<p>記録なし</p>')+
-    '</details><details id="offer-hour-details"'+(hourOpen?' open':'')+'><summary>受信時間帯別のオファー（日本時間）</summary>'+
-    (ranked(hours).map(([name,count])=>`<div class="meal-item"><span>${escapeHTML(name)}</span><span>${count}件</span></div>`).join('')||'<p>記録なし</p>')+'</details>';
-  const mode=document.getElementById('offer-history-filter').value;
-  const history=(mode==='actions'?events.filter(v=>v.kind!=='offer'):offers.filter(v=>mode==='offer'||offerReview(v)===mode)).slice()
-    .sort((a,b)=>(Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0)||b.date.localeCompare(a.date));
-  const historyElement=document.getElementById('offer-history');
-  if(!historyElement.contains(document.activeElement)||document.activeElement?.name!=='area')historyElement.innerHTML=history.slice(0,offerHistoryLimit).map(v=>{
-    const id=escapeHTML(v.id);
-    const area=offerStoreAreas.get(offerStoreKey(v.store))||'';
-    return `<div class="meal-item" style="display:block"><strong>${escapeHTML(v.store||'店舗未取得')}</strong>
-      <div style="font-size:12px">${escapeHTML(v.date)} ${offerTime(v)} / ${escapeHTML(storePlatformName(v.platform))} / ${escapeHTML(String(v.reward??''))}円</div>
-      ${v.kind==='offer'?`<div class="field"><label for="review-${id}">訪問確認</label><select id="review-${id}" data-offer-review="${id}">${[['pending','未確認'],['visited','行った'],['skipped','行ってない']].map(([value,label])=>`<option value="${value}" ${offerReview(v)===value?'selected':''}>${label}</option>`).join('')}</select></div>
-      ${v.store?`<form data-offer-area="${id}"><div class="field"><label for="area-${id}">店舗エリア</label><input id="area-${id}" name="area" maxlength="60" value="${escapeHTML(area)}" placeholder="例：長町"></div><button class="date-btn" type="submit">エリアを保存</button></form>`:''}`:`<div>${escapeHTML(offerKindName(v.kind))}</div>`}
-      <button type="button" class="date-btn" data-offer-delete="${id}">削除</button></div>`;
-  }).join('')||'<p>該当する記録はありません</p>';
-  document.getElementById('offer-more').hidden=history.length<=offerHistoryLimit;
-  const storeCounts=new Map();for(const v of slides){if(!v.store)continue;const name=cleanStoreName(v.store);storeCounts.set(name,(storeCounts.get(name)||0)+1);}
-  document.getElementById('offer-stats').innerHTML+='<div class="section-title">承諾・受託操作時の店舗</div>'+[...storeCounts].sort((a,b)=>b[1]-a[1]).map(([name,count])=>`<div class="meal-item"><span>${escapeHTML(name)}</span><strong>${count}回</strong></div>`).join('');
-  document.getElementById('offer-stats').innerHTML+=`<p>即時マッチング申込操作 ${counts('matching_request')}回（成立は未確認）</p>`;
-}
-async function syncOfferEvents(){
-  if(!NATIVE_ANDROID||!currentUser||offerSyncBusy||!window.AndroidBridge.getPendingOfferEventsJson)return;
-  offerSyncBusy=true;
-  try{for(const v of JSON.parse(window.AndroidBridge.getPendingOfferEventsJson()||'[]')){
-    if(v.owner!==currentUser.uid||!/^[-a-zA-Z0-9]{1,100}$/.test(v.id)||!/^\d{4}-\d{2}-\d{2}$/.test(v.date)||!['offer','reject','accept_slide','accept_action','matching_request'].includes(v.kind)||!['demae','uber','rocket'].includes(v.platform))continue;
-    await setDoc(userDoc('offer_events',v.id),{offerId:String(v.offerId||''),kind:v.kind,store:cleanStoreName(v.store),platform:v.platform,date:v.date,createdAt:String(v.createdAt||''),source:String(v.source||''),reward:nonNegativeNumber(v.reward),distanceKm:nonNegativeNumber(v.distanceKm),orderCount:Math.max(1,Math.floor(nonNegativeNumber(v.orderCount)))},{merge:true});
-    window.AndroidBridge.acknowledgeOfferEvent(v.id);
-  }}catch(error){document.getElementById('offer-stats').textContent='オファー記録が未同期です。通信復帰後に再試行します';}finally{offerSyncBusy=false;}
-}
 let storeSyncBusy=false;
 function storePlatformName(value){return ({demae:'出前館',uber:'Uber',rocket:'ロケットナウ'})[value]||'不明';}
 function cleanStoreName(value){return String(value||'').normalize('NFKC').replace(/\s+/g,' ').trim().slice(0,200);}
 function renderStores(){
-  renderOfferStats();
   const month=document.getElementById('store-month').value, platform=document.getElementById('store-platform-filter').value;
   const visits=storeVisits.filter(v=>(!month||v.date.startsWith(month))&&(!platform||v.platform===platform));
   const groups=new Map();
@@ -3728,34 +3687,7 @@ async function syncStoreVisits(){
 function setupStores(){
   document.getElementById('store-month').value=todayStr().slice(0,7);
   document.getElementById('store-date').value=todayStr();
-  for(const id of ['store-month','store-platform-filter','offer-history-filter'])document.getElementById(id).addEventListener('change',()=>{offerHistoryLimit=20;renderStores();});
-  document.getElementById('offer-more').addEventListener('click',()=>{offerHistoryLimit+=20;renderOfferStats();});
-  const offerHistory=document.getElementById('offer-history');
-  offerHistory.addEventListener('change',async e=>{
-    const id=e.target.dataset.offerReview;
-    const offer=offerEvents.find(v=>v.id===id&&v.kind==='offer');
-    if(!offer||!currentUser||!['pending','visited','skipped'].includes(e.target.value))return;
-    const review=e.target.value;
-    const ref=userDoc('offer_events',id);
-    e.target.disabled=true;
-    try{await runTransaction(db,async tx=>{
-      if(!(await tx.get(ref)).exists())throw new Error('記録がありません');
-      tx.update(ref,{review});
-    });}
-    catch(error){showToast('訪問確認を保存できませんでした');renderOfferStats();}
-    finally{e.target.disabled=false;}
-  });
-  offerHistory.addEventListener('submit',async e=>{
-    e.preventDefault();
-    const form=e.target;
-    const offer=offerEvents.find(v=>v.id===form.dataset.offerArea&&v.kind==='offer');
-    if(!offer?.store||!currentUser)return;
-    const button=form.querySelector('button');
-    button.disabled=true;
-    try{await setDoc(userDoc('offer_store_areas',offerStoreKey(offer.store)),{area:String(new FormData(form).get('area')||'').trim().slice(0,60)});showToast('店舗エリアを保存しました');}
-    catch(error){showToast('店舗エリアを保存できませんでした');}
-    finally{button.disabled=false;}
-  });
+  for(const id of ['store-month','store-platform-filter'])document.getElementById(id).addEventListener('change',renderStores);
   const nativeButton=document.getElementById('btn-store-native');nativeButton.hidden=!NATIVE_ANDROID;
   nativeButton.addEventListener('click',()=>window.AndroidBridge.openOfferAssistant());
   document.getElementById('btn-store-add').addEventListener('click',async e=>{
@@ -3770,8 +3702,7 @@ function setupStores(){
     if(!confirm('この訪問記録を1件削除しますか？'))return;
     button.disabled=true;try{await deleteDoc(userDoc('store_visits',button.dataset.visitDelete));}catch(error){button.disabled=false;showToast('削除できませんでした');}
   });
-  document.getElementById('offer-history').addEventListener('click',async e=>{const button=e.target.closest('[data-offer-delete]');if(!button||!currentUser||!confirm('この検出記録を1件削除しますか？'))return;button.disabled=true;try{await deleteDoc(userDoc('offer_events',button.dataset.offerDelete));}catch(error){button.disabled=false;showToast('削除できませんでした');}});
-  if(NATIVE_ANDROID)setInterval(()=>{if(document.visibilityState==='visible'){syncStoreVisits();syncOfferEvents();}},10000);
+  if(NATIVE_ANDROID)setInterval(()=>{if(document.visibilityState==='visible'){syncStoreVisits();}},10000);
 }
 let mealDate = todayStr();
 let mealRecords = []; // {date, foodName, kcal, qty, time}[]
